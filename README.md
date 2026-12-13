@@ -122,19 +122,38 @@ release image and take world backups before production promotion.
 ## Jenkins and release ownership
 
 The pipeline file is .jenkins/Jenkinsfile.groovy. It targets the existing Garl Linux
-agent/cloud label and uses Jenkins Docker Pipeline for container workspace mounts. Configure
+agent label (`linux && docker`) and uses Jenkins Docker Pipeline for container workspace mounts. Configure
 the Jenkins SCM job for this repository and that script path separately. Enable
 recursive submodule checkout in the job's SCM configuration, with tracking of
 submodule branch tips disabled so recorded commits are used. The pipeline uses
 Jenkins' default checkout, builds the pair, archives the bundle,
-and packages an image tagged with the workspace commit. It uses no publishing or
-deployment credentials. Registration and a first Jenkins run remain separate from
-checking in the pipeline file.
+and packages a local image tagged with the workspace commit.
 
-Release promotion should publish the tested image to the selected registry and
-record its digest, manifest, and client validation result. The production server
-repository selects that digest for survival and creative stacks. Keep publication
-credentials in Jenkins and supply them only to the publication stage when added.
+To publish an integration candidate, run the Jenkins job with RELEASE_TAG set to
+a new version such as `v26.3.0-rc.1`. Leave it blank for an ordinary build.
+The publication stage uses the existing Jenkins username/password credential
+`Faulo-GitHub`, whose password must be a GitHub token with repository contents
+write access. Credentials are bound only during publication. No deployment runs.
+
+`build-support/release.py` verifies clean recorded source revisions, JAR metadata,
+and checksums before publishing the pair to a GitHub prerelease in
+`Faulo/minecraft-crossplay`. It creates a draft, uploads and verifies every asset,
+then publishes it without selecting it as the latest stable release. Existing
+tags are never moved or overwritten; a failed upload leaves a draft for diagnosis.
+The release contains only our Geyser and Floodgate JARs, manifest.json, runtime.env,
+SHA256SUMS, and both upstream licenses. Fabric API remains an upstream download.
+For local verification without publication:
+
+```powershell
+python build-support/release.py <bundle> v26.3.0-rc.1 --build-url <successful-Jenkins-build-URL>
+```
+
+The deployment repositories select both JAR URLs from the same explicit release
+tag in MODS, with Minecraft, Fabric Loader, and upstream Fabric API pinned to the
+manifest's runtime selections. Remove the upstream Floodgate download when using
+our pair. Configuration and world volumes stay in the deployment repositories'
+existing workflow. Publication of a candidate does not establish client gameplay
+compatibility; record the Java/Bedrock validation before production promotion.
 
 ## Upstream contributions
 
