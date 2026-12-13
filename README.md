@@ -121,10 +121,12 @@ release image and take world backups before production promotion.
 
 ## Jenkins and release ownership
 
-The pipeline file is .jenkins/Jenkinsfile. It targets the existing Garl Linux
+The pipeline file is .jenkins/Jenkinsfile.groovy. It targets the existing Garl Linux
 agent/cloud label and uses Jenkins Docker Pipeline for container workspace mounts. Configure
-the Jenkins SCM job for this repository and that script path separately. The job
-checks out recorded recursive submodules, builds the pair, archives the bundle,
+the Jenkins SCM job for this repository and that script path separately. Enable
+recursive submodule checkout in the job's SCM configuration, with tracking of
+submodule branch tips disabled so recorded commits are used. The pipeline uses
+Jenkins' default checkout, builds the pair, archives the bundle,
 and packages an image tagged with the workspace commit. It uses no publishing or
 deployment credentials. Registration and a first Jenkins run remain separate from
 checking in the pipeline file.

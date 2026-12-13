@@ -1,27 +1,25 @@
 pipeline {
-    agent { label 'Garl' }
+    agent {
+        label 'linux && docker'
+    }
     options {
         disableConcurrentBuilds()
-        skipDefaultCheckout()
     }
     stages {
-        stage('Checkout recorded sources') {
-            steps {
-                checkout scm
-                sh 'git submodule update --init --recursive'
-            }
-        }
         stage('Build paired Fabric mods') {
-            steps {
-                script {
-                    def builder = docker.build("minecraft-crossplay-builder:${env.BUILD_NUMBER}", '-f .devops/Dockerfile.build .')
-                    builder.inside('--entrypoint=') {
-                        withEnv(["GRADLE_USER_HOME=${env.WORKSPACE}/.work/gradle"]) {
-                            sh 'python3 build-support/build.py'
-                            sh 'python3 build-support/build.py --print-bundle > .work/bundle-path.txt'
-                        }
-                    }
+            agent {
+                dockerfile {
+                    filename '.devops/Dockerfile.build'
+                    args '--entrypoint='
+                    reuseNode true
                 }
+            }
+            environment {
+                GRADLE_USER_HOME = "${env.WORKSPACE}/.work/gradle"
+            }
+            steps {
+                sh 'python3 build-support/build.py'
+                sh 'python3 build-support/build.py --print-bundle > .work/bundle-path.txt'
             }
         }
         stage('Package server image') {
