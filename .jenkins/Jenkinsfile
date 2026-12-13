@@ -1,0 +1,40 @@
+pipeline {
+    agent { label 'Garl' }
+    options {
+        disableConcurrentBuilds()
+        skipDefaultCheckout()
+        timestamps()
+    }
+    stages {
+        stage('Checkout recorded sources') {
+            steps {
+                checkout scm
+                sh 'git submodule update --init --recursive'
+            }
+        }
+        stage('Build paired Fabric mods') {
+            steps {
+                sh '''
+                    docker --context default build -f .devops/Dockerfile.build -t minecraft-crossplay-builder:local .
+                    docker --context default run --rm \
+                        -v "$WORKSPACE:/workspace" \
+                        minecraft-crossplay-builder:local
+                '''
+            }
+        }
+        stage('Package server image') {
+            steps {
+                sh '''
+                    bundle=$(docker --context default run --rm -v "$WORKSPACE:/workspace" minecraft-crossplay-builder:local --print-bundle)
+                    docker --context default build -t "minecraft-crossplay:$GIT_COMMIT" "$bundle"
+                '''
+                archiveArtifacts artifacts: '.work/releases/*/bundle/**', fingerprint: true
+            }
+        }
+    }
+    post {
+        always {
+            junit testResults: 'sources/**/build/test-results/test/*.xml', allowEmptyResults: true
+        }
+    }
+}

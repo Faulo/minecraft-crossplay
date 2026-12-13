@@ -1,0 +1,34 @@
+name: minecraft-crossplay-test
+services:
+  world:
+    image: minecraft-crossplay:test
+    env_file:
+      - ${CROSSPLAY_BUNDLE:?Set CROSSPLAY_BUNDLE to a successful bundle directory}/runtime.env
+    environment:
+      EULA: "TRUE"
+      TYPE: FABRIC
+      ONLINE_MODE: "TRUE"
+      ENFORCE_SECURE_PROFILE: "TRUE"
+      ALLOW_FLIGHT: "TRUE"
+      MAX_MEMORY: 4G
+      ENABLE_RCON: "FALSE"
+      REMOVE_OLD_MODS: "TRUE"
+      JVM_OPTS: >-
+        -agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005
+        -DgeyserTransport=nethernet
+        -DgeyserSignalingMode=builtin
+        -DgeyserUdpAddress=0.0.0.0
+        -DgeyserUdpPort=19132
+        -DgeyserWebrtcPort=19132
+        -DgeyserSignalingPort=19132
+        -DgeyserAdvertiseAddresses=${CROSSPLAY_HOST:-localhost}:19134
+    volumes:
+      - world:/data
+    ports:
+      - "25567:25565/tcp"
+      - "19134:19132/tcp"
+      - "19134:19132/udp"
+      - "127.0.0.1:5005:5005/tcp"
+    stop_grace_period: 2m
+volumes:
+  world:

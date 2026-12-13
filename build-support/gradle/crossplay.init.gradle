@@ -1,0 +1,56 @@
+import org.gradle.api.publish.maven.MavenPublication
+
+def repositoryPath = System.getenv('CROSSPLAY_MAVEN_REPOSITORY')
+def geyserVersion = System.getenv('CROSSPLAY_GEYSER_VERSION')
+if (!repositoryPath || !geyserVersion) {
+    throw new GradleException('Run this build through the crossplay workspace build script.')
+}
+
+gradle.beforeProject { project ->
+    if (project.rootProject.name == 'geyser-parent') {
+        project.plugins.withId('maven-publish') {
+            project.publishing.repositories.maven {
+                name = 'Crossplay'
+                url = new File(repositoryPath).toURI()
+            }
+        }
+    }
+
+    if (project.rootProject.name == 'floodgate-modded') {
+        project.repositories.exclusiveContent {
+            forRepository {
+                project.repositories.maven {
+                    name = 'Crossplay'
+                    url = new File(repositoryPath).toURI()
+                }
+            }
+            filter {
+                includeVersion('org.geysermc.geyser', 'mod', geyserVersion)
+                includeVersion('org.geysermc.geyser', 'core', geyserVersion)
+            }
+        }
+        project.configurations.configureEach {
+            resolutionStrategy.eachDependency { details ->
+                if (details.requested.group == 'org.geysermc.geyser'
+                    && details.requested.name in ['mod', 'core']) {
+                    details.useVersion(geyserVersion)
+                    details.because('Compile Floodgate against this workspace Geyser build.')
+                }
+            }
+        }
+    }
+}
+
+// Upstream publication conventions can add a branch-dependent version. Set our
+// workspace version after those conventions have finished configuring publications.
+gradle.projectsEvaluated {
+    if (gradle.rootProject.name == 'geyser-parent') {
+        gradle.rootProject.allprojects { project ->
+            project.plugins.withId('maven-publish') {
+                project.publishing.publications.withType(MavenPublication).configureEach {
+                    version = geyserVersion
+                }
+            }
+        }
+    }
+}

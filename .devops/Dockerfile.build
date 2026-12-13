@@ -1,0 +1,12 @@
+FROM eclipse-temurin:21-jdk-noble@sha256:43151467884a80872f6b3683c08969a8d07188ce3d0c357da52bb7e931c350c1 AS java21
+FROM eclipse-temurin:25-jdk-noble@sha256:e1a6ad3d4280bd8c0e501c240b51c85534caf2322a2ae9156fc64ed263f3892f
+
+COPY --from=java21 /opt/java/openjdk /opt/java/jdk21
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git python3 unzip \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /root/.gradle \
+    && printf 'org.gradle.java.installations.paths=/opt/java/openjdk,/opt/java/jdk21\n' > /root/.gradle/gradle.properties
+
+WORKDIR /workspace
+ENTRYPOINT ["python3", "build-support/build.py"]

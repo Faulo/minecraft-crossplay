@@ -1,0 +1,6 @@
+[submodule "sources/Geyser"]
+	path = sources/Geyser
+	url = https://github.com/Faulo/org.geysermc.geyser.git
+[submodule "sources/Floodgate-Modded"]
+	path = sources/Floodgate-Modded
+	url = https://github.com/Faulo/org.geysermc.floodgate.git
