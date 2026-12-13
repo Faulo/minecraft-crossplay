@@ -98,7 +98,7 @@ def main():
 
 
 def publish(destination, revision, tag):
-    if not os.environ.get("JENKINS_URL") or not os.environ.get("GH_TOKEN"):
+    if not all(os.environ.get(name) for name in ("BUILD_URL", "BUILD_NUMBER", "JOB_NAME", "GH_TOKEN")):
         raise ValueError("Publication requires Jenkins and its GH_TOKEN credential.")
     base = f"https://api.github.com/repos/{REPOSITORY}"
 

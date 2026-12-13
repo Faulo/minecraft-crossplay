@@ -14,6 +14,9 @@ import zipfile
 import release
 
 
+JENKINS_ENV = {"BUILD_URL": "https://ci.example.test/job/test/1/", "BUILD_NUMBER": "1", "JOB_NAME": "test", "GH_TOKEN": "test"}
+
+
 class ReleaseTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -96,7 +99,7 @@ class ReleaseTests(unittest.TestCase):
                 result = {"id": 1, "upload_url": "https://uploads.github.com/test{?name}"}
             return io.BytesIO(json.dumps(result).encode())
 
-        with patch.dict("os.environ", {"JENKINS_URL": "https://ci.example.test", "GH_TOKEN": "test"}), patch.object(release.urllib.request, "urlopen", side_effect=respond):
+        with patch.dict("os.environ", JENKINS_ENV, clear=True), patch.object(release.urllib.request, "urlopen", side_effect=respond):
             release.publish(destination, revision, "v26.3.0-rc.1")
         self.assertEqual("PATCH", methods[-1])
         self.assertEqual(10, len(methods))
@@ -115,17 +118,26 @@ class ReleaseTests(unittest.TestCase):
                 result = {"id": 1, "upload_url": "https://uploads.github.com/test{?name}"}
             return io.BytesIO(json.dumps(result).encode())
 
-        with patch.dict("os.environ", {"JENKINS_URL": "https://ci.example.test", "GH_TOKEN": "test"}), patch.object(release.urllib.request, "urlopen", side_effect=respond):
+        with patch.dict("os.environ", JENKINS_ENV, clear=True), patch.object(release.urllib.request, "urlopen", side_effect=respond):
             with self.assertRaisesRegex(ValueError, "verification failed"):
                 release.publish(destination, revision, "v26.3.0-rc.1")
         self.assertNotIn("PATCH", methods)
 
     def test_refuses_existing_tag(self):
         destination, revision = self.prepare()
-        with patch.dict("os.environ", {"JENKINS_URL": "https://ci.example.test", "GH_TOKEN": "test"}), patch.object(release.urllib.request, "urlopen", return_value=io.BytesIO(b"{}")) as api:
+        with patch.dict("os.environ", JENKINS_ENV, clear=True), patch.object(release.urllib.request, "urlopen", return_value=io.BytesIO(b"{}")) as api:
             with self.assertRaisesRegex(ValueError, "already exists"):
                 release.publish(destination, revision, "v26.3.0-rc.1")
         self.assertEqual(1, api.call_count)
+
+    def test_requires_build_context_and_credential_before_api_access(self):
+        destination, revision = self.prepare()
+        for missing in JENKINS_ENV:
+            environment = {name: value for name, value in JENKINS_ENV.items() if name != missing}
+            with self.subTest(missing=missing), patch.dict("os.environ", environment, clear=True), patch.object(release.urllib.request, "urlopen") as api:
+                with self.assertRaisesRegex(ValueError, "requires Jenkins"):
+                    release.publish(destination, revision, "v26.3.0-rc.1")
+                api.assert_not_called()
 
 
 if __name__ == "__main__":
