@@ -51,7 +51,7 @@ def prepare(bundle, tag, build_url):
     destination = Path(tempfile.mkdtemp(prefix=tag + "-", dir=parent))
     for name in MODS:
         shutil.copy2(bundle / "mods" / name, destination / name)
-    for name in ("manifest.json", "runtime.env", "LICENSE-geyser", "LICENSE-floodgate"):
+    for name in ("manifest.json", "runtime.env", *(path.name for path in sorted(bundle.glob("LICENSE-*")))):
         shutil.copy2(bundle / name, destination / name)
     checksums = "".join(
         f"{hashlib.sha256(path.read_bytes()).hexdigest()}  {path.name}\n"
@@ -74,6 +74,12 @@ def prepare(bundle, tag, build_url):
         "NetherNet gameplay remain unverified. This candidate is for integration testing.",
         "Source and license information accompany the binaries via this tag's recorded submodules.",
     ]
+    for name, dependency in manifest.get("built_dependencies", {}).items():
+        notes.extend([
+            "", f"Built dependency {name}: `{dependency['version']}`.",
+            f"Source: {dependency['repository']} at `{dependency['revision']}`.",
+            *(f"- Applied `{patch['revision']}` from {patch['source']}" for patch in dependency["patches"]),
+        ])
     (destination / "RELEASE_NOTES.md").write_text("\n".join(notes) + "\n", encoding="utf-8")
     return destination, manifest["sources"]["workspace"]["sha"]
 

@@ -1,9 +1,25 @@
 {
-  "minecraft": "26.3",
+  "minecraft": "26.4",
   "fabric_loader": "0.20.1",
   "fabric_api": {
-    "version": "0.169.0+26.3",
-    "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/nhe4QKNC/fabric-api-0.169.0%2B26.3.jar",
-    "sha512": "de3cf06d71059aeaf57f8e24ef32ca32316ef0d97b499998797807c30d87509868dad221d752658d50f0a4940342cd4dbe11ded3aa7a04b8c9c3c2c2c86b6772"
+    "version": "0.169.4+26.4",
+    "url": "https://cdn.modrinth.com/data/P7dR8mSH/versions/7GNp109z/fabric-api-0.169.4%2B26.4.jar",
+    "sha512": "2fedf0a73f9cee4470fd84c3e6b39413f0a04d84d7a490ea47670747fb026d42d58fae04dd45113ce86e4f6f22fa52bf850d999af68e4260d3df8bde6ddc7dbb"
+  },
+  "mcprotocollib": {
+    "repository": "https://github.com/GeyserMC/MCProtocolLib.git",
+    "revision": "782e4f2084eb26aa0a11e35162fe78dee5432e95",
+    "patches": [
+      {
+        "base": "677afdf5fe803d505320c70df6139674ca01921e",
+        "revision": "16324ad22c8e4bdbd420400ff813d7ad485f51d2",
+        "source": "https://github.com/GeyserMC/MCProtocolLib/pull/944"
+      },
+      {
+        "base": "677afdf5fe803d505320c70df6139674ca01921e",
+        "revision": "d80b684820412883f37f17e2717b69a212efd619",
+        "source": "https://github.com/GeyserMC/MCProtocolLib/pull/945"
+      }
+    ]
   }
 }

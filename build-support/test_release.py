@@ -62,6 +62,18 @@ class ReleaseTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "submodules"):
             self.prepare()
 
+    def test_includes_rebuilt_dependency_license_and_provenance(self):
+        (self.bundle / "LICENSE-mcprotocollib").write_text("dependency license", encoding="utf-8")
+        self.manifest["built_dependencies"] = {"mcprotocollib": {
+            "version": "26.3-test-SNAPSHOT", "repository": "https://example.test/protocol.git",
+            "revision": "c" * 40, "patches": [{"revision": "d" * 40, "source": "https://example.test/pull/1"}],
+        }}
+        destination, _ = self.prepare()
+        self.assertEqual("dependency license", (destination / "LICENSE-mcprotocollib").read_text())
+        notes = (destination / "RELEASE_NOTES.md").read_text()
+        self.assertIn("c" * 40, notes)
+        self.assertIn("d" * 40, notes)
+
     def test_rejects_tampered_jar(self):
         (self.bundle / "mods/Geyser-Fabric.jar").write_bytes(b"corrupt")
         with self.assertRaisesRegex(ValueError, "Checksum mismatch"):

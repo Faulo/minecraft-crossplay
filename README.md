@@ -6,10 +6,9 @@ Development workspace and paired Fabric builds for
 Java changes belong in those forks. This repository owns build orchestration,
 development containers, Jenkins configuration, packaging, and integration setup.
 
-The initial recorded fork commits target Minecraft **26.3**. The intended next
-port is **26.4**. Change the source pins and build-support/build.json together
-when a compatible pair is ready. Building this workspace does not implement that
-port. See the validation status below.
+The current source pair targets Minecraft **26.4**. The prior 26.3 candidate is
+available as `v26.3.0-rc.1`. Change the source pins and build-support/build.json
+together when selecting another compatible pair. See the validation status below.
 
 ## Checkout and IDEA
 
@@ -54,6 +53,14 @@ For native development, the entry point is `python build-support/build.py`.
 Use `--check` for a preflight and `--allow-dirty` for local development changes.
 The normal build requires a clean recorded workspace. Keep dirty development
 bundles out of production releases. First builds download Gradle and dependencies.
+
+The build first compiles and tests the source-pinned MCProtocolLib 26.4 dependency,
+including the pending upstream fixes recorded in build-support/build.json, and
+publishes it to the per-run file Maven repository. Its Gradle 8.5 wrapper runs on
+JDK 21; native builds must set CROSSPLAY_JAVA21_HOME to that JDK's installation.
+The container uses /opt/java/jdk21. The manifest records the base and patch
+revisions so the integrated dependency can be reproduced without a private Maven
+repository. No dependency source changes are pushed by this build.
 
 The build runs Geyser core tests and its Fabric build, publishes Geyser's core/mod
 development artifacts to a per-run file Maven repository, and builds Floodgate
@@ -128,6 +135,10 @@ recursive submodule checkout in the job's SCM configuration, with tracking of
 submodule branch tips disabled so recorded commits are used. The pipeline uses
 Jenkins' default checkout, builds the pair, archives the bundle,
 and packages a local image tagged with the workspace commit.
+Before publishing, Jenkins starts that image with a disposable world and test-only
+keys, no published ports, and a separate data volume. It checks Minecraft,
+Floodgate, NetherNet signaling, native command registration, Geyser help/version,
+and clean shutdown. The smoke log is archived and the test volume is removed.
 
 To publish an integration candidate, run the Jenkins job with RELEASE_TAG set to
 a new version such as `v26.3.0-rc.1`. Leave it blank for an ordinary build.
@@ -141,7 +152,8 @@ and checksums before publishing the pair to a GitHub prerelease in
 then publishes it without selecting it as the latest stable release. Existing
 tags are never moved or overwritten; a failed upload leaves a draft for diagnosis.
 The release contains only our Geyser and Floodgate JARs, manifest.json, runtime.env,
-SHA256SUMS, and both upstream licenses. Fabric API remains an upstream download.
+SHA256SUMS, and the upstream licenses for the forks and rebuilt dependency.
+Fabric API remains an upstream download.
 For local verification without publication:
 
 ```powershell
@@ -162,6 +174,21 @@ packaging in this repository. Preserve upstream Java namespaces. Source changes
 and portable build fixes should be small, focused commits in the appropriate fork.
 Retain attribution when incorporating existing upstream port work.
 
+The 26.4 integration retains Geyser's `feature/26.4` history, Geyser PRs
+[#6982](https://github.com/GeyserMC/Geyser/pull/6982) and
+[#6998](https://github.com/GeyserMC/Geyser/pull/6998), Floodgate-Modded PR
+[#172](https://github.com/GeyserMC/Floodgate-Modded/pull/172), and the public
+mappings revision from PR [#133](https://github.com/GeyserMC/mappings/pull/133).
+The protocol dependency uses the current upstream 26.4 source plus PRs
+[#944](https://github.com/GeyserMC/MCProtocolLib/pull/944) and
+[#945](https://github.com/GeyserMC/MCProtocolLib/pull/945). These changes remain
+pending upstream. Cloud Fabric 2.1 still references the removed 26.3 shared
+suggestion interface. The forks use native Fabric server command adapters with
+Cloud core/services 2.1, Cloud Brigadier 2.0.1, and Fabric Permissions API 0.7.2.
+The adapters retain attribution to Incendo's registration and permission code.
+NeoForge remains disabled in Geyser's upstream port and is outside this Fabric
+candidate's validation.
+
 Geyser's AI policy requires human testing before an upstream PR, disclosure of AI
 assistance, and human-authored GitHub discussions and PR descriptions. Review the
 current policy before contributing.
@@ -170,19 +197,26 @@ Policy reference https://github.com/GeyserMC/.github/blob/master/AI_POLICY.md
 
 ## Validation status
 
-Validated on 2026-12-13 using the recorded 26.3 fork commits in a disposable Linux
-workspace with the builder image. The paired build passed, including 272 Geyser
-core tests with zero failures, errors, or skipped tests. Floodgate's selected test
-tasks reported NO-SOURCE. Upstream compiler and Gradle deprecation warnings remain.
+On 2026-12-13, the 26.4 paired development build passed through the documented
+Docker builder in a disposable Linux workspace: 30 MCProtocolLib tests and 272
+Geyser core tests, with no failures. Floodgate's selected test tasks reported
+NO-SOURCE. Seven release-helper regression tests also passed. The wrappers use
+JDK 21 for MCProtocolLib and JDK 25 for Geyser and Floodgate.
 
-Both JAR versions and Fabric API's checksum were verified, the generated server
-image built, and a disposable test server reached Minecraft startup completion,
-Floodgate boot, and Geyser built-in NetherNet signaling startup. The validation
-build used --allow-dirty during workspace development. First-time upstream builds
-also configure/download NeoForge tooling through their shared Gradle setup.
+Both JAR versions and Fabric API's checksum were verified. The generated 26.4
+server image reached Minecraft startup completion, Floodgate boot, and built-in
+NetherNet signaling startup. Native Geyser and Floodgate admin help, Geyser help
+and version, NetherNet status, and clean shutdown were checked with a fresh test
+world and keys. These development runs used --allow-dirty; published candidate
+manifests record the clean Jenkins source revisions and build URL.
 
-Python syntax, Compose configuration, IDEA debug configuration XML, and Jenkins
-declarative syntax checks passed. The connected IDE covers another project, so
-IDE inspections of this checkout were unavailable. Jenkins execution awaits job
-registration. Real Java/Bedrock joins, linked UUID continuity, and the 26.4 port
-remain pending.
+Python syntax, Compose configuration, and Jenkins Declarative syntax checks passed.
+IDE inspections exclude the submodule Java roots in the connected project, so
+Java validation comes from the actual Gradle builds. Upstream compiler and Gradle
+deprecation warnings remain. Validation covers the paired Fabric server artifacts;
+NeoForge and the gametest launcher are not validated.
+
+The earlier 26.3 candidate, v26.3.0-rc.1, passed Jenkins build #5 and was deployed
+to creative with a successful Java login reported by the user. Real 26.4 Java and
+Bedrock joins, linked UUID/player-data continuity, required-link rejection, and
+gameplay validation remain pending. A startup smoke test does not establish those.
