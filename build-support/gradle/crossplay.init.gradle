@@ -1,4 +1,5 @@
 import org.gradle.api.publish.maven.MavenPublication
+import org.gradle.language.jvm.tasks.ProcessResources
 
 def repositoryPath = System.getenv('CROSSPLAY_MAVEN_REPOSITORY')
 def geyserVersion = System.getenv('CROSSPLAY_GEYSER_VERSION')
@@ -7,6 +8,12 @@ if (!repositoryPath || !geyserVersion) {
 }
 
 gradle.beforeProject { project ->
+    if (project.rootProject.name in ['geyser-parent', 'floodgate-modded']) {
+        project.tasks.withType(ProcessResources).configureEach {
+            inputs.property('crossplayBuildVersion', project.provider { project.version.toString() })
+        }
+    }
+
     if (project.rootProject.name == 'geyser-parent') {
         project.plugins.withId('maven-publish') {
             project.publishing.repositories.maven {

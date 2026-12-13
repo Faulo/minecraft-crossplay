@@ -3,7 +3,6 @@ pipeline {
     options {
         disableConcurrentBuilds()
         skipDefaultCheckout()
-        timestamps()
     }
     stages {
         stage('Checkout recorded sources') {
@@ -14,27 +13,30 @@ pipeline {
         }
         stage('Build paired Fabric mods') {
             steps {
-                sh '''
-                    docker --context default build -f .devops/Dockerfile.build -t minecraft-crossplay-builder:local .
-                    docker --context default run --rm \
-                        -v "$WORKSPACE:/workspace" \
-                        minecraft-crossplay-builder:local
-                '''
+                script {
+                    def builder = docker.build("minecraft-crossplay-builder:${env.BUILD_NUMBER}", '-f .devops/Dockerfile.build .')
+                    builder.inside('--entrypoint=') {
+                        withEnv(["GRADLE_USER_HOME=${env.WORKSPACE}/.work/gradle"]) {
+                            sh 'python3 build-support/build.py'
+                            sh 'python3 build-support/build.py --print-bundle > .work/bundle-path.txt'
+                        }
+                    }
+                }
             }
         }
         stage('Package server image') {
             steps {
-                sh '''
-                    bundle=$(docker --context default run --rm -v "$WORKSPACE:/workspace" minecraft-crossplay-builder:local --print-bundle)
-                    docker --context default build -t "minecraft-crossplay:$GIT_COMMIT" "$bundle"
-                '''
-                archiveArtifacts artifacts: '.work/releases/*/bundle/**', fingerprint: true
+                script {
+                    def bundle = readFile('.work/bundle-path.txt').trim()
+                    docker.build("minecraft-crossplay:${env.GIT_COMMIT}", bundle)
+                    archiveArtifacts artifacts: "${bundle}/**", fingerprint: true
+                }
             }
         }
     }
     post {
         always {
-            junit testResults: 'sources/**/build/test-results/test/*.xml', allowEmptyResults: true
+            junit testResults: 'sources/Geyser/core/build/test-results/test/*.xml,sources/Floodgate-Modded/mod/build/test-results/test/*.xml', allowEmptyResults: true
         }
     }
 }

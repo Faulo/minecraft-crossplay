@@ -44,8 +44,10 @@ docker --context linux run --rm -v "${PWD}:/workspace" minecraft-crossplay-build
 docker --context linux run --rm -v "${PWD}:/workspace" minecraft-crossplay-builder:local
 ```
 
-On Linux, use the same commands with the selected Docker context and
-`-v "$PWD:/workspace"`. The build container must run against a checkout on the
+On Linux, use the same commands with the selected Docker context,
+`-v "$PWD:/workspace"`, `--user "$(id -u):$(id -g)"`, and
+`-e GRADLE_USER_HOME=/workspace/.work/gradle` on each run command.
+The build container must run against a checkout on the
 Docker daemon's machine. Docker bind mounts use paths on that machine.
 
 For native development, the entry point is `python build-support/build.py`.
@@ -59,16 +61,21 @@ against that exact Geyser version. The Gradle initialization script performs the
 overrides outside the forks. Each local version incorporates the workspace and
 Geyser source commits. Missing local artifacts fail dependency resolution.
 
+For these file-repository publications, the workspace preflight performs the
+cleanliness check. The upstream mod/core requireClean tasks are excluded so that
+explicitly requested dirty development builds also work. Kotlin caches are directed
+into this workspace's ignored .work/kotlin directory.
+
 Successful builds write a bundle below .work/releases/ containing the paired
 production JARs, checksum-verified Fabric API, licenses, runtime settings, a
 generated Dockerfile, and manifest.json. The manifest records source SHAs, dirty
 state, nested submodules, runtime selections, mod dependencies, and JAR checksums.
+Packaging verifies each mod's embedded version against the requested build version.
 The .work/latest.json pointer is replaced only after a complete build.
 
 The wrappers and direct runtime artifacts are selected explicitly. Upstream
 snapshot dependencies and the integrated resource pack can still change remotely.
-The initial setup does not provide byte-for-byte reproducibility or archive every
-resolved transitive dependency.
+Reproducing every byte requires archiving those resolved inputs as well.
 
 ## Package and run an integration server
 
@@ -115,7 +122,7 @@ release image and take world backups before production promotion.
 ## Jenkins and release ownership
 
 The pipeline file is .jenkins/Jenkinsfile. It targets the existing Garl Linux
-agent/cloud label and expects a usable local Docker context named default. Configure
+agent/cloud label and uses Jenkins Docker Pipeline for container workspace mounts. Configure
 the Jenkins SCM job for this repository and that script path separately. The job
 checks out recorded recursive submodules, builds the pair, archives the bundle,
 and packages an image tagged with the workspace commit. It uses no publishing or
@@ -142,4 +149,19 @@ Policy reference https://github.com/GeyserMC/.github/blob/master/AI_POLICY.md
 
 ## Validation status
 
-The paired build and real-client checks are pending initial execution.
+Validated on 2026-12-13 using the recorded 26.3 fork commits in a disposable Linux
+workspace with the builder image. The paired build passed, including 272 Geyser
+core tests with zero failures, errors, or skipped tests. Floodgate's selected test
+tasks reported NO-SOURCE. Upstream compiler and Gradle deprecation warnings remain.
+
+Both JAR versions and Fabric API's checksum were verified, the generated server
+image built, and a disposable test server reached Minecraft startup completion,
+Floodgate boot, and Geyser built-in NetherNet signaling startup. The validation
+build used --allow-dirty during workspace development. First-time upstream builds
+also configure/download NeoForge tooling through their shared Gradle setup.
+
+Python syntax, Compose configuration, IDEA debug configuration XML, and Jenkins
+declarative syntax checks passed. The connected IDE covers another project, so
+IDE inspections of this checkout were unavailable. Jenkins execution awaits job
+registration. Real Java/Bedrock joins, linked UUID continuity, and the 26.4 port
+remain pending.

@@ -21,8 +21,11 @@ SOURCES = {
 
 
 def git(directory, *arguments):
+    # Windows clones may contain CRLF files in upstream repos without attributes.
+    # Normalize those during container checks without changing repository config.
     return subprocess.check_output(
-        ["git", "-C", str(directory), *arguments], text=True, encoding="utf-8"
+        ["git", "-c", "core.autocrlf=true", "-c", "safe.directory=*", "-C", str(directory), *arguments],
+        text=True, encoding="utf-8",
     ).strip()
 
 
@@ -48,14 +51,36 @@ def preflight(allow_dirty):
 
 def gradle(name, tasks, environment, version):
     source = SOURCES[name]
-    wrapper = [str(source / "gradlew.bat")] if os.name == "nt" else ["sh", str(source / "gradlew")]
+    kotlin_cache = ROOT / ".work/kotlin" / name
+    kotlin_cache.mkdir(parents=True, exist_ok=True)
+    # Invoke the checked-in wrapper JAR directly so a Windows checkout also works
+    # in Linux without rewriting the upstream wrapper script's line endings.
+    java = shutil.which("java")
+    if environment.get("JAVA_HOME"):
+        java = str(Path(environment["JAVA_HOME"]) / "bin" / ("java.exe" if os.name == "nt" else "java"))
+    if not java:
+        raise ValueError("Set JAVA_HOME or make Java available on PATH.")
+    wrapper = [java, "-classpath", str(source / "gradle/wrapper/gradle-wrapper.jar"), "org.gradle.wrapper.GradleWrapperMain"]
     command = wrapper + [
-        "--no-daemon", "--console=plain", "--stacktrace",
+        "--no-daemon", "--console=plain", "--stacktrace", "--max-workers=4",
         "--init-script", str(ROOT / "build-support/gradle/crossplay.init.gradle"),
+        f"-Pkotlin.project.persistent.dir={kotlin_cache}",
         f"-Pversion={version}",
-    ] + tasks
+    ]
+    if environment.get("CROSSPLAY_JAVA_INSTALLATIONS"):
+        command.append("-Porg.gradle.java.installations.paths=" + environment["CROSSPLAY_JAVA_INSTALLATIONS"])
+    command.extend(tasks)
     print(f"Building {name}", flush=True)
     subprocess.run(command, cwd=source, env=environment, check=True)
+
+
+def fork_version(name, suffix):
+    properties = (SOURCES[name] / "gradle.properties").read_text(encoding="utf-8")
+    for line in properties.splitlines():
+        if line.startswith("version="):
+            base_version = line.partition("=")[2].removesuffix("-SNAPSHOT")
+            return f"{base_version}-{suffix}-SNAPSHOT"
+    raise ValueError(f"{name} does not declare a version in gradle.properties.")
 
 
 def build(config, states, submodules):
@@ -64,19 +89,11 @@ def build(config, states, submodules):
     run = Path(tempfile.mkdtemp(prefix=states["workspace"]["sha"][:12] + "-", dir=release_root))
     repository = run / "maven"
     repository.mkdir()
-    version_suffix = f"slothsoft.{states['workspace']['sha'][:12]}.{states['geyser']['sha'][:12]}"
+    version_suffix = f"slothsoft.workspace-{states['workspace']['sha'][:12]}.geyser-{states['geyser']['sha'][:12]}"
     if any(state["dirty"] for state in states.values()):
-        version_suffix += ".dev." + run.name.rsplit("-", 1)[-1]
-    geyser_properties = dict(
-        line.split("=", 1) for line in (SOURCES["geyser"] / "gradle.properties").read_text().splitlines()
-        if "=" in line and not line.startswith("#")
-    )
-    floodgate_properties = dict(
-        line.split("=", 1) for line in (SOURCES["floodgate"] / "gradle.properties").read_text().splitlines()
-        if "=" in line and not line.startswith("#")
-    )
-    geyser_version = geyser_properties["version"].removesuffix("-SNAPSHOT") + "-" + version_suffix
-    floodgate_version = floodgate_properties["version"].removesuffix("-SNAPSHOT") + "-" + version_suffix
+        version_suffix += ".dev"
+    geyser_version = fork_version("geyser", version_suffix)
+    floodgate_version = fork_version("floodgate", version_suffix)
     environment = {
         **os.environ,
         "CROSSPLAY_MAVEN_REPOSITORY": str(repository),
@@ -86,6 +103,7 @@ def build(config, states, submodules):
         ":core:test", ":fabric:build",
         ":mod:publishAllPublicationsToCrossplayRepository",
         ":core:publishAllPublicationsToCrossplayRepository",
+        "-x", ":mod:requireClean", "-x", ":core:requireClean",
     ], environment, geyser_version)
     gradle("floodgate", [":fabric:build", ":mod:test"], environment, floodgate_version)
 
@@ -101,9 +119,16 @@ def build(config, states, submodules):
     (mods / "fabric-api.jar").write_bytes(api_bytes)
 
     artifacts = {}
+    expected_versions = {
+        "Geyser-Fabric.jar": geyser_version,
+        "floodgate-fabric.jar": floodgate_version,
+        "fabric-api.jar": config["fabric_api"]["version"],
+    }
     for jar in sorted(mods.glob("*.jar")):
         with zipfile.ZipFile(jar) as archive:
             metadata = json.loads(archive.read("fabric.mod.json"))
+        if metadata["version"] != expected_versions[jar.name]:
+            raise ValueError(f"{jar.name} has stale version metadata: {metadata['version']}.")
         artifacts[jar.name] = {
             "sha256": hashlib.sha256(jar.read_bytes()).hexdigest(),
             "id": metadata["id"],
@@ -127,8 +152,8 @@ def build(config, states, submodules):
     dockerfile += f"\nENV VERSION={config['minecraft']} FABRIC_LOADER_VERSION={config['fabric_loader']}\n"
     (bundle / "Dockerfile").write_text(dockerfile, encoding="utf-8")
     pointer = ROOT / ".work/latest.json"
-    temporary_pointer = pointer.with_suffix(".tmp")
-    temporary_pointer.write_text(json.dumps({"bundle": str(bundle.relative_to(ROOT))}) + "\n", encoding="utf-8")
+    temporary_pointer = run / "latest.json"
+    temporary_pointer.write_text(json.dumps({"bundle": bundle.relative_to(ROOT).as_posix()}) + "\n", encoding="utf-8")
     temporary_pointer.replace(pointer)
     print(f"Built bundle {bundle}")
 
