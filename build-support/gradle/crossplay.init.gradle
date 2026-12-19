@@ -3,7 +3,6 @@ import org.gradle.language.jvm.tasks.ProcessResources
 
 def repositoryPath = System.getenv('CROSSPLAY_MAVEN_REPOSITORY')
 def geyserVersion = System.getenv('CROSSPLAY_GEYSER_VERSION')
-def protocolVersion = System.getenv('CROSSPLAY_PROTOCOL_VERSION')
 if (!repositoryPath || !geyserVersion) {
     throw new GradleException('Run this build through the crossplay workspace build script.')
 }
@@ -16,25 +15,6 @@ gradle.beforeProject { project ->
     }
 
     if (project.rootProject.name == 'geyser-parent') {
-        project.repositories.exclusiveContent {
-            forRepository {
-                project.repositories.maven {
-                    name = 'CrossplayProtocol'
-                    url = new File(repositoryPath).toURI()
-                }
-            }
-            filter {
-                includeVersion('org.geysermc.mcprotocollib', 'protocol', protocolVersion)
-            }
-        }
-        project.configurations.configureEach {
-            resolutionStrategy.eachDependency { details ->
-                if (details.requested.group == 'org.geysermc.mcprotocollib' && details.requested.name == 'protocol') {
-                    details.useVersion(protocolVersion)
-                    details.because('Use the recorded 26.4 protocol source and upstream compatibility fixes.')
-                }
-            }
-        }
         project.plugins.withId('maven-publish') {
             project.publishing.repositories.maven {
                 name = 'Crossplay'

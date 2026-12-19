@@ -6,8 +6,8 @@ Development workspace and paired Fabric builds for
 Java changes belong in those forks. This repository owns build orchestration,
 development containers, Jenkins configuration, packaging, and integration setup.
 
-The current source pair targets Minecraft **26.4**. The prior 26.3 candidate is
-available as `v26.3.0-rc.1`. Change the source pins and build-support/build.json
+The current source pair targets Minecraft **26.4.1**. Earlier candidates remain
+available as `v26.3.0-rc.1` and `v26.4.0-rc.1`. Change the source pins and build-support/build.json
 together when selecting another compatible pair. See the validation status below.
 
 ## Checkout and IDEA
@@ -54,13 +54,12 @@ Use `--check` for a preflight and `--allow-dirty` for local development changes.
 The normal build requires a clean recorded workspace. Keep dirty development
 bundles out of production releases. First builds download Gradle and dependencies.
 
-The build first compiles and tests the source-pinned MCProtocolLib 26.4 dependency,
-including the pending upstream fixes recorded in build-support/build.json, and
-publishes it to the per-run file Maven repository. Its Gradle 8.5 wrapper runs on
-JDK 21; native builds must set CROSSPLAY_JAVA21_HOME to that JDK's installation.
-The container uses /opt/java/jdk21. The manifest records the base and patch
-revisions so the integrated dependency can be reproduced without a private Maven
-repository. No dependency source changes are pushed by this build.
+The pair now uses upstream's published, timestamp-pinned MCProtocolLib 26.4.1
+artifact. Its source revision and artifact version are recorded in
+build-support/build.json and the manifest. The earlier temporary protocol source
+build and patch application are no longer needed. Both forks use upstream
+MiniCloudModded instead of the temporary native command adapters. JDK 25 builds
+both forks; the builder also supplies JDK 21 for upstream toolchains.
 
 The build runs Geyser core tests and its Fabric build, publishes Geyser's core/mod
 development artifacts to a per-run file Maven repository, and builds Floodgate
@@ -141,7 +140,7 @@ Floodgate, NetherNet signaling, native command registration, Geyser help/version
 and clean shutdown. The smoke log is archived and the test volume is removed.
 
 To publish an integration candidate, run the Jenkins job with RELEASE_TAG set to
-a new version such as `v26.3.0-rc.1`. Leave it blank for an ordinary build.
+a new version such as `v26.4.1-rc.1`. Leave it blank for an ordinary build.
 The publication stage uses the existing Jenkins username/password credential
 `Faulo-GitHub`, whose password must be a GitHub token with repository contents
 write access. Credentials are bound only during publication. No deployment runs.
@@ -150,18 +149,38 @@ write access. Credentials are bound only during publication. No deployment runs.
 and checksums before publishing the pair to a GitHub prerelease in
 `Faulo/minecraft-crossplay`. It creates a draft, uploads and verifies every asset,
 then publishes it without selecting it as the latest stable release. Existing
-tags are never moved or overwritten; a failed upload leaves a draft for diagnosis.
+candidate tags are never moved or overwritten; a failed upload leaves a draft for diagnosis.
 The release contains only our Geyser and Floodgate JARs, manifest.json, runtime.env,
-SHA256SUMS, and the upstream licenses for the forks and rebuilt dependency.
+SHA256SUMS, and the upstream licenses for the forks and protocol dependency.
 Fabric API remains an upstream download.
 For local verification without publication:
 
 ```powershell
-python build-support/release.py <bundle> v26.3.0-rc.1 --build-url <successful-Jenkins-build-URL>
+python build-support/release.py <bundle> v26.4.1-rc.1 --build-url <successful-Jenkins-build-URL>
 ```
 
-The deployment repositories select both JAR URLs from the same explicit release
-tag in MODS, with Minecraft, Fabric Loader, and upstream Fabric API pinned to the
+Set Jenkins' PROMOTE_VERSION_ALIAS parameter when publishing to designate the RC
+for its exact Minecraft version. For example, `v26.4.1-rc.1` can be designated at
+`https://github.com/Faulo/minecraft-crossplay/releases/download/v26.4.1/Geyser-Fabric.jar`
+and the matching `floodgate-fabric.jar` URL. The `v26.4.1` alias is mutable; `v26.4`
+is a different target and is never advanced to a patch version automatically.
+Ordinary builds and RC publication without this parameter do not update aliases.
+Candidate URLs remain immutable for rollback and diagnosis. Only Jenkins publishes
+or promotes; the alias release identifies its designated RC and source revision.
+
+For an existing alias, all new assets are uploaded under staging names and their
+digests verified before changing public filenames. Old files are retained during
+activation for rollback if a rename fails. The alias tag is explicitly moved to
+the designated source revision. GitHub has no atomic multi-asset replacement:
+downloads during promotion can briefly fail or observe different generations.
+Redeploy only after the Jenkins promotion finishes; use immutable candidate URLs
+when a deployment must be reproducible during concurrent promotions. A failed
+promotion can leave staged/backup assets requiring inspection before retrying.
+Existing unmanaged tags/releases are never taken over. The managed aliases are
+prereleases and do not change GitHub's global latest release selection.
+
+The deployment repositories select both JAR URLs from the same version alias
+or immutable candidate in MODS, with Minecraft, Fabric Loader, and upstream Fabric API pinned to the
 manifest's runtime selections. Remove the upstream Floodgate download when using
 our pair. Configuration and world volumes stay in the deployment repositories'
 existing workflow. Publication of a candidate does not establish client gameplay
@@ -179,15 +198,16 @@ The 26.4 integration retains Geyser's `feature/26.4` history, Geyser PRs
 [#6998](https://github.com/GeyserMC/Geyser/pull/6998), Floodgate-Modded PR
 [#172](https://github.com/GeyserMC/Floodgate-Modded/pull/172), and the public
 mappings revision from PR [#133](https://github.com/GeyserMC/mappings/pull/133).
-The protocol dependency uses the current upstream 26.4 source plus PRs
-[#944](https://github.com/GeyserMC/MCProtocolLib/pull/944) and
-[#945](https://github.com/GeyserMC/MCProtocolLib/pull/945). These changes remain
-pending upstream. Cloud Fabric 2.1 still references the removed 26.3 shared
-suggestion interface. The forks use native Fabric server command adapters with
-Cloud core/services 2.1, Cloud Brigadier 2.0.1, and Fabric Permissions API 0.7.2.
-The adapters retain attribution to Incendo's registration and permission code.
-NeoForge remains disabled in Geyser's upstream port and is outside this Fabric
-candidate's validation.
+The 26.4.1 update merges Geyser `feature/26.4` at
+`2dc8dec2dc6b8d638cd046d6377df5ecbb0715c4` and Floodgate-Modded `master` at
+`edb7191ecb0a8afd651c8692e47e0c65829b7bb3`, including merged PR #173.
+It also retains the review corrections from Geyser PR #6998 at
+`59a6e242aec24a639911ab52d8309e412d9d8738`, with its original author.
+Upstream MCProtocolLib's published 26.4.1 build now contains its biome palette
+and dispense-behavior fixes, replacing our temporary applications of PRs #944/#945.
+Both forks now use GeyserMC's MiniCloudModded 1.0.5-SNAPSHOT. Upstream Incendo's
+Cloud modded port remains behind, but it no longer blocks this pair.
+NeoForge is enabled upstream but remains outside this Fabric candidate's validation.
 
 Geyser's AI policy requires human testing before an upstream PR, disclosure of AI
 assistance, and human-authored GitHub discussions and PR descriptions. Review the
@@ -196,6 +216,14 @@ current policy before contributing.
 Policy reference https://github.com/GeyserMC/.github/blob/master/AI_POLICY.md
 
 ## Validation status
+
+On 2026-12-19, the 26.4.1 pair passed the Docker builder in a disposable Linux
+workspace: 302 Geyser core tests, no failures or skips, and both Fabric builds.
+Floodgate's selected test task reported NO-SOURCE. All 14 release-helper tests
+passed, including alias creation/replacement, upload failure, activation rollback,
+and finalization rollback. Jenkins Declarative syntax and Compose checks passed.
+Clean published builds and isolated server checks are recorded by Jenkins and
+the corresponding RC/alias manifests. Real 26.4.1 client validation remains pending.
 
 On 2026-12-13, the 26.4 paired development build passed through the documented
 Docker builder in a disposable Linux workspace: 30 MCProtocolLib tests and 272
@@ -217,6 +245,9 @@ deprecation warnings remain. Validation covers the paired Fabric server artifact
 NeoForge and the gametest launcher are not validated.
 
 The earlier 26.3 candidate, v26.3.0-rc.1, passed Jenkins build #5 and was deployed
-to creative with a successful Java login reported by the user. Real 26.4 Java and
-Bedrock joins, linked UUID/player-data continuity, required-link rejection, and
-gameplay validation remain pending. A startup smoke test does not establish those.
+to creative with a successful Java login reported by the user. The deployed 26.4
+RC subsequently recorded both Java and NetherNet Bedrock joins as Faulo with the
+same Java UUID, `db45af08-d043-43fc-911c-d662a216675a`, at nearby saved positions.
+Inventory continuity and rejection of unlinked players were not verified.
+Real 26.4.1 client joins and gameplay remain pending. A startup smoke test does
+not establish those.

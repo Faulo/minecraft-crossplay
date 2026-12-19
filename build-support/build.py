@@ -12,9 +12,6 @@ import tomllib
 import urllib.request
 import zipfile
 
-from dependencies import build_protocol
-
-
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = {
     "geyser": ROOT / "sources/Geyser",
@@ -48,6 +45,10 @@ def preflight(allow_dirty):
         target = catalog["versions"][key]
         if target != config["minecraft"]:
             raise ValueError(f"{name} targets {target}, but build.json selects {config['minecraft']}.")
+        if catalog["versions"]["fabric-api"] != config["fabric_api"]["version"]:
+            raise ValueError(f"{name} Fabric API differs from build.json.")
+        if name == "geyser" and catalog["versions"]["mcprotocollib"] != config["mcprotocollib"]["version"]:
+            raise ValueError("Geyser MCProtocolLib differs from build.json.")
     return config, states, submodules
 
 
@@ -102,8 +103,6 @@ def build(config, states, submodules):
         "CROSSPLAY_MAVEN_REPOSITORY": str(repository),
         "CROSSPLAY_GEYSER_VERSION": geyser_version,
     }
-    protocol_version, protocol_source = build_protocol(ROOT, run, repository, config, environment)
-    environment["CROSSPLAY_PROTOCOL_VERSION"] = protocol_version
     gradle("geyser", [
         ":core:test", ":fabric:build",
         ":mod:publishAllPublicationsToCrossplayRepository",
@@ -145,7 +144,7 @@ def build(config, states, submodules):
         "recursive_submodules": submodules.splitlines(),
         "runtime": config,
         "artifacts": artifacts,
-        "built_dependencies": {"mcprotocollib": {**config["mcprotocollib"], "version": protocol_version}},
+        "upstream_dependencies": {"mcprotocollib": config["mcprotocollib"]},
     }
     (bundle / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     (bundle / "runtime.env").write_text(
@@ -154,11 +153,10 @@ def build(config, states, submodules):
     )
     for name, source in SOURCES.items():
         shutil.copy2(source / "LICENSE", bundle / f"LICENSE-{name}")
-    shutil.copy2(protocol_source / "LICENSE.txt", bundle / "LICENSE-mcprotocollib")
-    shutil.copy2(
-        SOURCES["geyser"] / "bootstrap/mod/fabric/src/main/resources/META-INF/LICENSE-cloud-command-adapter",
-        bundle / "LICENSE-cloud-command-adapter",
-    )
+    protocol = config["mcprotocollib"]
+    license_url = f"https://raw.githubusercontent.com/GeyserMC/MCProtocolLib/{protocol['revision']}/LICENSE.txt"
+    with urllib.request.urlopen(license_url, timeout=120) as response:
+        (bundle / "LICENSE-mcprotocollib").write_bytes(response.read())
     dockerfile = (ROOT / ".devops/Dockerfile.server").read_text(encoding="utf-8")
     dockerfile += f"\nENV VERSION={config['minecraft']} FABRIC_LOADER_VERSION={config['fabric_loader']}\n"
     (bundle / "Dockerfile").write_text(dockerfile, encoding="utf-8")

@@ -6,7 +6,8 @@ pipeline {
         disableConcurrentBuilds()
     }
     parameters {
-        string(name: 'RELEASE_TAG', defaultValue: '', description: 'Optional new candidate release, e.g. v26.4.0-rc.1. Blank builds without publishing.')
+        string(name: 'RELEASE_TAG', defaultValue: '', description: 'Optional new candidate release, e.g. v26.4.1-rc.1. Blank builds without publishing.')
+        booleanParam(name: 'PROMOTE_VERSION_ALIAS', defaultValue: false, description: 'Designate the published RC for its exact Minecraft version download URL.')
     }
     stages {
         stage('Build paired Fabric mods') {
@@ -21,6 +22,11 @@ pipeline {
                 GRADLE_USER_HOME = "${env.WORKSPACE}/.work/gradle"
             }
             steps {
+                script {
+                    if (params.PROMOTE_VERSION_ALIAS && !params.RELEASE_TAG?.trim()) {
+                        error('Version alias promotion requires RELEASE_TAG.')
+                    }
+                }
                 writeFile file: '.work/build-run.txt', text: ''
                 sh 'python3 -m unittest discover -s build-support -p test_release.py -v'
                 sh 'python3 build-support/build.py'
@@ -117,7 +123,10 @@ pipeline {
             }
             steps {
                 withCredentials([usernamePassword(credentialsId: 'Faulo-GitHub', usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
-                    sh 'python3 build-support/release.py "$(cat .work/bundle-path.txt)" "$RELEASE_TAG" --build-url "$BUILD_URL" --publish'
+                    script {
+                        def promotion = params.PROMOTE_VERSION_ALIAS ? ' --promote-version-alias' : ''
+                        sh('python3 build-support/release.py "$(cat .work/bundle-path.txt)" "$RELEASE_TAG" --build-url "$BUILD_URL" --publish' + promotion)
+                    }
                 }
             }
         }
@@ -125,14 +134,6 @@ pipeline {
     post {
         always {
             junit testResults: 'sources/Geyser/core/build/test-results/test/*.xml,sources/Floodgate-Modded/mod/build/test-results/test/*.xml', allowEmptyResults: true
-            script {
-                if (fileExists('.work/build-run.txt')) {
-                    def run = readFile('.work/build-run.txt').trim()
-                    if (run) {
-                        junit testResults: "${run}/sources/MCProtocolLib/protocol/build/test-results/test/*.xml", allowEmptyResults: true
-                    }
-                }
-            }
         }
     }
 }

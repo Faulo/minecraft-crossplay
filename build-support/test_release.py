@@ -139,6 +139,122 @@ class ReleaseTests(unittest.TestCase):
                     release.publish(destination, revision, "v26.3.0-rc.1")
                 api.assert_not_called()
 
+    def test_patch_version_candidate_tag_and_upstream_provenance(self):
+        self.manifest["runtime"]["minecraft"] = "26.4.1"
+        self.manifest["upstream_dependencies"] = {"mcprotocollib": {
+            "version": "26.4.1-pinned", "repository": "https://example.test/protocol", "revision": "c" * 40,
+        }}
+        (self.bundle / "manifest.json").write_text(json.dumps(self.manifest), encoding="utf-8")
+        destination, _ = release.prepare(self.bundle, "v26.4.1-rc.1", "https://ci.example.test/1/")
+        self.assertIn("26.4.1-pinned", (destination / "RELEASE_NOTES.md").read_text())
+        for wrong in ("v26.4.0-rc.1", "v26.4.1.0-rc.1", "v26.4.1"):
+            with self.subTest(tag=wrong), self.assertRaisesRegex(ValueError, "matching Minecraft"):
+                release.prepare(self.bundle, wrong, "https://ci.example.test/1/")
+
+    def alias_api(self, existing=True, corrupt_upload=False, fail_switch=False, fail_finalize=False):
+        """Stateful fake exercising staged upload, activation, rollback and tag movement."""
+        old = [{"id": index, "name": name} for index, name in enumerate(
+            ["Geyser-Fabric.jar", "floodgate-fabric.jar", "manifest.json"], 10)]
+        assets = copy.deepcopy(old) if existing else []
+        operations = []
+        failed = False
+        channel = {"id": 2, "tag_name": "v26.3", "body": "Managed Minecraft version alias.",
+                   "draft": not existing, "upload_url": "https://uploads.github.com/alias{?name}"}
+
+        def respond(method, url, data=None, content_type=None):
+            nonlocal failed
+            operations.append((method, url, copy.deepcopy(data)))
+            if "/releases/tags/" in url or "/git/ref/" in url:
+                if existing:
+                    if "/git/ref/" in url:
+                        return {"object": {"sha": "b" * 40}}
+                    return copy.deepcopy(channel)
+                raise urllib.error.HTTPError(url, 404, "missing", {}, io.BytesIO())
+            if method == "GET" and "/assets?" in url:
+                return copy.deepcopy(assets)
+            if method == "POST" and "uploads.github.com" in url:
+                name = release.urllib.parse.parse_qs(release.urllib.parse.urlparse(url).query)["name"][0]
+                if existing:
+                    self.assertTrue(all(any(asset == previous for asset in assets) for previous in old))
+                asset = {"id": len(assets) + 100, "name": name, "size": len(data),
+                         "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+                if corrupt_upload:
+                    asset["digest"] = "invalid"
+                assets.append(asset)
+                return copy.deepcopy(asset)
+            if "/releases/assets/" in url:
+                asset_id = int(url.rsplit("/", 1)[1])
+                asset = next(item for item in assets if item["id"] == asset_id)
+                if method == "DELETE":
+                    assets.remove(asset)
+                    return None
+                if fail_switch and not failed and asset_id >= 100 and data["name"] == "floodgate-fabric.jar":
+                    failed = True
+                    raise RuntimeError("activation failed")
+                self.assertFalse(any(item["id"] != asset_id and item["name"] == data["name"] for item in assets))
+                asset["name"] = data["name"]
+                return copy.deepcopy(asset)
+            if method == "PATCH" and "/git/refs/" in url:
+                self.assertTrue(existing)
+                self.assertTrue(data["force"])
+                return {}
+            if method == "PATCH":
+                if fail_finalize and not failed:
+                    failed = True
+                    raise RuntimeError("finalization failed")
+                channel.update(data)
+                return {**channel, "html_url": "https://github.com/example/v26.3"}
+            if method == "POST":
+                channel.update(data)
+                return copy.deepcopy(channel)
+            self.fail(f"Unexpected API operation: {method} {url}")
+
+        return respond, assets, old, operations
+
+    def test_alias_creation_and_replacement_stage_verified_assets_first(self):
+        destination, revision = self.prepare()
+        for existing in (False, True):
+            respond, assets, _, operations = self.alias_api(existing=existing)
+            with self.subTest(existing=existing), patch.dict("os.environ", JENKINS_ENV, clear=True), patch.object(release, "github_request", side_effect=respond):
+                release.promote_version_alias(destination, revision, "v26.3.0-rc.1")
+            self.assertEqual({path.name for path in destination.iterdir() if path.name != "RELEASE_NOTES.md"}, {asset["name"] for asset in assets})
+            self.assertEqual(existing, any("/git/refs/tags/v26.3" in url for _, url, _ in operations))
+
+    def test_alias_upload_failure_preserves_current_public_assets(self):
+        destination, revision = self.prepare()
+        respond, assets, old, operations = self.alias_api(corrupt_upload=True)
+        with patch.dict("os.environ", JENKINS_ENV, clear=True), patch.object(release, "github_request", side_effect=respond):
+            with self.assertRaisesRegex(ValueError, "verification failed"):
+                release.promote_version_alias(destination, revision, "v26.3.0-rc.1")
+        self.assertTrue(all(previous in assets for previous in old))
+        self.assertFalse(any(method in ("PATCH", "DELETE") for method, _, _ in operations))
+
+    def test_alias_activation_failure_restores_old_filenames(self):
+        destination, revision = self.prepare()
+        respond, assets, old, operations = self.alias_api(fail_switch=True)
+        with patch.dict("os.environ", JENKINS_ENV, clear=True), patch.object(release, "github_request", side_effect=respond):
+            with self.assertRaisesRegex(RuntimeError, "activation failed"):
+                release.promote_version_alias(destination, revision, "v26.3.0-rc.1")
+        self.assertTrue(all(previous in assets for previous in old))
+        self.assertTrue(all(data["sha"] == "b" * 40 for _, url, data in operations if "/git/refs/" in url))
+
+    def test_alias_finalization_failure_restores_old_pair_and_revision(self):
+        destination, revision = self.prepare()
+        respond, assets, old, operations = self.alias_api(fail_finalize=True)
+        with patch.dict("os.environ", JENKINS_ENV, clear=True), patch.object(release, "github_request", side_effect=respond):
+            with self.assertRaisesRegex(RuntimeError, "finalization failed"):
+                release.promote_version_alias(destination, revision, "v26.3.0-rc.1")
+        self.assertTrue(all(previous in assets for previous in old))
+        moves = [data["sha"] for _, url, data in operations if "/git/refs/" in url]
+        self.assertEqual([revision, "b" * 40], moves)
+
+    def test_alias_refuses_unmanaged_release(self):
+        destination, revision = self.prepare()
+        with patch.dict("os.environ", JENKINS_ENV, clear=True), patch.object(release, "github_request", return_value={"tag_name": "v26.3", "body": "User release"}) as api:
+            with self.assertRaisesRegex(ValueError, "unmanaged release"):
+                release.promote_version_alias(destination, revision, "v26.3.0-rc.1")
+        self.assertEqual(1, api.call_count)
+
 
 if __name__ == "__main__":
     unittest.main()
